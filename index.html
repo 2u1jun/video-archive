@@ -27,7 +27,7 @@
       color: var(--text);
       min-height: 100vh;
       line-height: 1.5;
-      padding: 32px 16px 64px;
+      padding: 28px 16px 64px;
     }
 
     .container {
@@ -40,7 +40,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      margin-bottom: 24px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
       padding-bottom: 16px;
       border-bottom: 1px solid var(--border);
     }
@@ -57,6 +58,13 @@
       margin-top: 2px;
     }
 
+    .badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
     .badge {
       font-size: 0.78rem;
       color: var(--muted);
@@ -67,14 +75,26 @@
       white-space: nowrap;
     }
 
+    .badge.ok {
+      color: #8ee6b4;
+      border-color: rgba(46, 204, 113, 0.35);
+      background: rgba(46, 204, 113, 0.08);
+    }
+
+    .badge.warn {
+      color: #ffd38a;
+      border-color: rgba(245, 166, 35, 0.35);
+      background: rgba(245, 166, 35, 0.08);
+    }
+
     .notice {
       background: rgba(245, 166, 35, 0.08);
       border: 1px solid rgba(245, 166, 35, 0.35);
       color: #ffd38a;
       border-radius: 12px;
-      padding: 14px 16px;
-      font-size: 0.9rem;
-      margin-bottom: 20px;
+      padding: 13px 16px;
+      font-size: 0.88rem;
+      margin-bottom: 16px;
     }
 
     .notice code {
@@ -224,6 +244,7 @@
       font-size: 0.82rem;
       color: var(--muted);
       margin-top: 6px;
+      flex-wrap: wrap;
     }
 
     .empty {
@@ -279,16 +300,15 @@
     <header>
       <div>
         <h1 id="siteTitle">Video Archive</h1>
-        <p class="subtitle">브라우저에서 분할 파일을 자동으로 이어 붙여 원본 그대로 저장합니다</p>
+        <p class="subtitle">자동 이어받기 · 재시도 · 무메모리 스트리밍 병합 다운로드</p>
       </div>
-      <span class="badge" id="statsBadge">로딩 중...</span>
+      <div class="badges">
+        <span class="badge" id="engineBadge">엔진 확인 중...</span>
+        <span class="badge" id="statsBadge">로딩 중...</span>
+      </div>
     </header>
 
-    <div id="browserWarn" class="notice" style="display:none;">
-      현재 브라우저는 대용량 직통 저장(<code>showSaveFilePicker</code>)을 지원하지 않습니다.
-      PC 환경의 <strong>Chrome, Edge, Whale, Brave</strong> 브라우저에서 열어주세요.
-    </div>
-
+    <div id="browserWarn" class="notice" style="display:none;"></div>
     <div id="configWarn" class="notice" style="display:none;"></div>
 
     <div class="toolbar">
@@ -311,18 +331,288 @@
 
   <script>
     const supportsFS = typeof window.showSaveFilePicker === "function";
-    if (!supportsFS) {
-      document.getElementById("browserWarn").style.display = "block";
-    }
+    const supportsSW = "serviceWorker" in navigator && typeof MessageChannel === "function";
+    const MAX_RETRIES = 10;
 
+    let swReady = false;
+    let downloadMode = "none";
     let manifest = { title: "Video Archive", apiKey: "", files: [] };
     const activeDownloads = new Map();
+    let wakeLock = null;
+
+    window.addEventListener("beforeunload", (e) => {
+      if (activeDownloads.size > 0) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
 
     function formatBytes(bytes) {
       if (!bytes || bytes <= 0) return "0 B";
       const units = ["B", "KB", "MB", "GB", "TB"];
       const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
       return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function sleep(ms, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal && signal.aborted) {
+          return reject(new DOMException("Aborted", "AbortError"));
+        }
+        const timer = setTimeout(resolve, ms);
+        if (signal) {
+          signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+          }, { once: true });
+        }
+      });
+    }
+
+    async function acquireWakeLock() {
+      if (!("wakeLock" in navigator) || wakeLock) return;
+      try {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
+      } catch (_) {}
+    }
+
+    async function releaseWakeLock() {
+      if (activeDownloads.size > 0 || !wakeLock) return;
+      try { await wakeLock.release(); } catch (_) {}
+      wakeLock = null;
+    }
+
+    async function initDownloadEngine() {
+      const badge = document.getElementById("engineBadge");
+      const warn = document.getElementById("browserWarn");
+
+      if (supportsFS) {
+        downloadMode = "fs";
+        badge.textContent = "디스크 직통 모드 (최고 안정성)";
+        badge.className = "badge ok";
+        return;
+      }
+
+      if (supportsSW) {
+        try {
+          const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+          await navigator.serviceWorker.ready;
+          if (!navigator.serviceWorker.controller) {
+            await new Promise((resolve) => {
+              const timer = setTimeout(resolve, 1500);
+              navigator.serviceWorker.addEventListener("controllerchange", () => {
+                clearTimeout(timer);
+                resolve();
+              }, { once: true });
+            });
+          }
+          if (reg.active || navigator.serviceWorker.controller) {
+            swReady = true;
+            downloadMode = "sw";
+            badge.textContent = "SW 스트리밍 모드 (모바일/호환)";
+            badge.className = "badge ok";
+            warn.style.display = "block";
+            warn.textContent = "Service Worker 스트리밍 모드로 작동합니다. 대용량 다운로드 중에는 화면이 꺼지거나 탭이 닫히지 않도록 유지해 주세요.";
+            return;
+          }
+        } catch (_) {}
+      }
+
+      downloadMode = "none";
+      badge.textContent = "미지원 브라우저";
+      badge.className = "badge warn";
+      warn.style.display = "block";
+      warn.innerHTML = "현재 브라우저는 대용량 스트리밍 저장을 지원하지 않습니다. <strong>Chrome, Edge, Whale, Brave, Firefox</strong>(또는 일반 탭)에서 열어주세요.";
+    }
+
+    function createSWWriter(filename, totalSize, controller) {
+      return new Promise(async (resolve, reject) => {
+        const reg = await navigator.serviceWorker.ready;
+        const worker = navigator.serviceWorker.controller || reg.active;
+        if (!worker) {
+          return reject(new Error("Service Worker가 준비되지 않았습니다. 새로고침 후 다시 시도해 주세요."));
+        }
+
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        const channel = new MessageChannel();
+        const port = channel.port1;
+
+        let ackResolver = null;
+        let closed = false;
+
+        const keepAlive = setInterval(() => {
+          if (closed) return;
+          try { worker.postMessage({ type: "KEEPALIVE" }); } catch (_) {}
+        }, 10000);
+
+        const cleanup = () => {
+          closed = true;
+          clearInterval(keepAlive);
+          try { port.close(); } catch (_) {}
+        };
+
+        port.onmessage = (e) => {
+          const msg = e.data;
+          if (!msg || !msg.type) return;
+
+          if (msg.type === "REGISTERED") {
+            const a = document.createElement("a");
+            a.href = `./__va_dl/${encodeURIComponent(id)}`;
+            a.download = filename;
+            a.style.display = "none";
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => a.remove(), 1000);
+          } else if (msg.type === "READY") {
+            resolve({
+              async write(u8) {
+                if (closed) throw new DOMException("Aborted", "AbortError");
+                const copy = u8.slice();
+                await new Promise((res, rej) => {
+                  ackResolver = { res, rej };
+                  port.postMessage({ type: "CHUNK", buffer: copy.buffer }, [copy.buffer]);
+                });
+              },
+              async close() {
+                if (closed) return;
+                port.postMessage({ type: "END" });
+                cleanup();
+              },
+              async abort(reason) {
+                if (closed) return;
+                port.postMessage({ type: "ERROR", message: reason || "취소됨" });
+                cleanup();
+              },
+            });
+          } else if (msg.type === "ACK") {
+            if (ackResolver) {
+              const r = ackResolver.res;
+              ackResolver = null;
+              r();
+            }
+          } else if (msg.type === "CANCEL") {
+            controller.abort();
+            if (ackResolver) {
+              const rej = ackResolver.rej;
+              ackResolver = null;
+              rej(new DOMException("Aborted", "AbortError"));
+            }
+            cleanup();
+          }
+        };
+
+        worker.postMessage(
+          { type: "REGISTER_STREAM", id, filename, totalSize },
+          [channel.port2]
+        );
+      });
+    }
+
+    async function createDiskWriter(filename, totalSize, controller) {
+      if (downloadMode === "fs") {
+        const handle = await window.showSaveFilePicker({ suggestedName: filename });
+        const writable = await handle.createWritable();
+        return {
+          async write(u8) { await writable.write(u8); },
+          async close() { await writable.close(); },
+          async abort() { try { await writable.abort(); } catch (_) {} },
+        };
+      }
+
+      if (downloadMode === "sw") {
+        return await createSWWriter(filename, totalSize, controller);
+      }
+
+      throw new Error("이 브라우저는 대용량 스트리밍 다운로드를 지원하지 않습니다.");
+    }
+
+    async function streamChunkWithRetry(chunk, chunkIndex, chunkCount, apiKey, writer, state, controller, ui) {
+      let chunkWritten = 0;
+      let attempt = 0;
+
+      while (true) {
+        try {
+          const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(chunk.id)}?alt=media&key=${encodeURIComponent(apiKey)}`;
+          const headers = {};
+          if (chunkWritten > 0) {
+            headers["Range"] = `bytes=${chunkWritten}-`;
+          }
+
+          const res = await fetch(url, { headers, signal: controller.signal });
+
+          if (res.status === 403 || res.status === 429) {
+            let detail = "";
+            try {
+              const json = await res.json();
+              detail = json?.error?.errors?.[0]?.reason || json?.error?.message || "";
+            } catch (_) {}
+
+            if (detail.includes("downloadQuotaExceeded")) {
+              throw new Error(`조각 ${chunkIndex + 1}이 구글 드라이브 24시간 다운로드 한도에 걸렸습니다.`);
+            }
+            if (attempt >= MAX_RETRIES) {
+              throw new Error(`조각 ${chunkIndex + 1} 요청 제한 초과 (HTTP ${res.status})`);
+            }
+            attempt++;
+            const delay = Math.min(1000 * Math.pow(2, attempt - 1), 15000);
+            ui.statusEl.textContent = `조각 ${chunkIndex + 1}/${chunkCount} 대기 후 재시도 (${attempt}/${MAX_RETRIES})...`;
+            await sleep(delay, controller.signal);
+            continue;
+          }
+
+          if (!res.ok) {
+            throw new Error(`조각 ${chunkIndex + 1} HTTP ${res.status} 오류`);
+          }
+
+          if (chunkWritten > 0 && res.status === 200) {
+            throw new Error(`조각 ${chunkIndex + 1} 이어받기 응답 불일치 (200 OK). 네트워크를 확인 후 다시 시도해 주세요.`);
+          }
+
+          const reader = res.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            await writer.write(value);
+            chunkWritten += value.byteLength;
+            state.totalWritten += value.byteLength;
+            attempt = 0;
+
+            const elapsedSec = Math.max((performance.now() - state.startTime) / 1000, 0.001);
+            const speedMBs = state.totalWritten / 1024 / 1024 / elapsedSec;
+            const pct = state.totalSize > 0 ? Math.min((state.totalWritten / state.totalSize) * 100, 100) : 0;
+
+            ui.fill.style.width = `${pct.toFixed(1)}%`;
+            ui.statusEl.textContent = `조각 ${chunkIndex + 1}/${chunkCount} · ${formatBytes(state.totalWritten)} / ${formatBytes(state.totalSize)} (${pct.toFixed(1)}%)`;
+            ui.speedEl.textContent = `${speedMBs.toFixed(1)} MB/s`;
+          }
+
+          if (chunk.size && chunkWritten < chunk.size) {
+            throw new Error("연결이 중간에 끊겼습니다.");
+          }
+
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") throw err;
+          if (err.message && err.message.includes("24시간 다운로드 한도")) throw err;
+          if (err.message && err.message.includes("이어받기 응답 불일치")) throw err;
+
+          attempt++;
+          if (attempt > MAX_RETRIES) {
+            throw new Error(`조각 ${chunkIndex + 1} 재시도 횟수 초과: ${err.message}`);
+          }
+
+          const delay = Math.min(1000 * Math.pow(2, attempt - 1), 15000);
+          ui.statusEl.textContent = `조각 ${chunkIndex + 1}/${chunkCount} 연결 끊김 — ${(delay / 1000).toFixed(0)}초 후 자동 이어받기 (${attempt}/${MAX_RETRIES})`;
+          await sleep(delay, controller.signal);
+        }
+      }
     }
 
     function renderList(filter = "") {
@@ -361,7 +651,7 @@
               <div class="file-meta">${formatBytes(totalSize)} · 분할 조각 ${chunkCount}개</div>
             </div>
             <div class="actions">
-              <button class="btn-primary" data-action="download" ${(!supportsFS || !manifest.apiKey) ? "disabled" : ""}>다운로드</button>
+              <button class="btn-primary" data-action="download" ${(downloadMode === "none" || !manifest.apiKey) ? "disabled" : ""}>다운로드</button>
               <button class="btn-cancel" data-action="cancel" style="display:none;">취소</button>
             </div>
           </div>
@@ -394,12 +684,6 @@
       });
     }
 
-    function escapeHtml(str) {
-      return String(str).replace(/[&<>"']/g, s => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-      }[s]));
-    }
-
     async function downloadChunkedFile(key, file, totalSize, ui) {
       const apiKey = (manifest.apiKey || "").trim();
       if (!apiKey) {
@@ -407,19 +691,19 @@
         return;
       }
 
-      let fileHandle;
+      const controller = new AbortController();
+      let writer = null;
+
       try {
-        fileHandle = await window.showSaveFilePicker({
-          suggestedName: file.name
-        });
+        writer = await createDiskWriter(file.name, totalSize, controller);
       } catch (err) {
         if (err && err.name === "AbortError") return;
-        alert(`저장 파일을 열지 못했습니다: ${err.message}`);
+        alert(`다운로드 준비 실패: ${err.message}`);
         return;
       }
 
-      const controller = new AbortController();
       activeDownloads.set(key, controller);
+      await acquireWakeLock();
 
       ui.dlBtn.disabled = true;
       ui.cancelBtn.style.display = "inline-block";
@@ -429,49 +713,25 @@
       ui.statusEl.textContent = "다운로드 준비 중...";
       ui.speedEl.textContent = "";
 
-      let writable;
-      let writtenBytes = 0;
-      const startTime = performance.now();
+      const state = {
+        totalSize,
+        totalWritten: 0,
+        startTime: performance.now(),
+      };
 
       try {
-        writable = await fileHandle.createWritable();
         const chunks = file.chunks || [];
-
         for (let i = 0; i < chunks.length; i++) {
-          const chunk = chunks[i];
-          const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(chunk.id)}?alt=media&key=${encodeURIComponent(apiKey)}`;
-
-          ui.statusEl.textContent = `조각 ${i + 1}/${chunks.length} 받는 중...`;
-
-          const res = await fetch(url, { signal: controller.signal });
-          if (!res.ok) {
-            throw new Error(`조각 ${i + 1} 요청 실패 (HTTP ${res.status})`);
-          }
-
-          const reader = res.body.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            await writable.write(value);
-            writtenBytes += value.byteLength;
-
-            const elapsedSec = Math.max((performance.now() - startTime) / 1000, 0.001);
-            const speedMBs = writtenBytes / 1024 / 1024 / elapsedSec;
-            const pct = totalSize > 0 ? Math.min((writtenBytes / totalSize) * 100, 100) : 0;
-
-            ui.fill.style.width = `${pct.toFixed(1)}%`;
-            ui.statusEl.textContent = `조각 ${i + 1}/${chunks.length} · ${formatBytes(writtenBytes)} / ${formatBytes(totalSize)} (${pct.toFixed(1)}%)`;
-            ui.speedEl.textContent = `${speedMBs.toFixed(1)} MB/s`;
-          }
+          await streamChunkWithRetry(chunks[i], i, chunks.length, apiKey, writer, state, controller, ui);
         }
 
-        await writable.close();
+        await writer.close();
         ui.fill.style.width = "100%";
         ui.fill.classList.add("done");
-        ui.statusEl.textContent = `완료됨 (${formatBytes(writtenBytes)})`;
+        ui.statusEl.textContent = `완료됨 (${formatBytes(state.totalWritten)})`;
       } catch (err) {
-        if (writable) {
-          try { await writable.abort(); } catch (_) {}
+        if (writer) {
+          await writer.abort(err && err.message);
         }
         ui.fill.classList.add("error");
         if (err && err.name === "AbortError") {
@@ -481,12 +741,15 @@
         }
       } finally {
         activeDownloads.delete(key);
+        await releaseWakeLock();
         ui.dlBtn.disabled = false;
         ui.cancelBtn.style.display = "none";
       }
     }
 
     async function init() {
+      await initDownloadEngine();
+
       try {
         const res = await fetch("./manifest.json", { cache: "no-store" });
         if (!res.ok) throw new Error(`manifest.json 로드 실패 (HTTP ${res.status})`);
