@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Archive</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #171a21;
+      --card-hover: #1e222b;
+      --border: #282d38;
+      --text: #e8ecf2;
+      --muted: #98a2b3;
+      --accent: #4f8cff;
+      --accent-hover: #3b7bff;
+      --success: #2ecc71;
+      --danger: #ff5c5c;
+      --warn: #f5a623;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      padding: 32px 16px 64px;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .badge {
+      font-size: 0.78rem;
+      color: var(--muted);
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .notice {
+      background: rgba(245, 166, 35, 0.08);
+      border: 1px solid rgba(245, 166, 35, 0.35);
+      color: #ffd38a;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 0.9rem;
+      margin-bottom: 20px;
+    }
+
+    .notice code {
+      background: rgba(0, 0, 0, 0.35);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.85em;
+    }
+
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .search {
+      flex: 1;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    .search:focus {
+      border-color: var(--accent);
+    }
+
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .file-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .file-card:hover {
+      background: var(--card-hover);
+      border-color: #343b4a;
+    }
+
+    .file-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .file-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .file-name {
+      font-weight: 600;
+      font-size: 1rem;
+      word-break: break-all;
+    }
+
+    .file-meta {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 4px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button {
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      padding: 9px 16px;
+      border-radius: 10px;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-cancel {
+      background: rgba(255, 92, 92, 0.15);
+      color: var(--danger);
+      border: 1px solid rgba(255, 92, 92, 0.35);
+    }
+
+    .progress-wrap {
+      margin-top: 14px;
+      display: none;
+    }
+
+    .progress-wrap.active {
+      display: block;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: #232833;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.15s linear;
+    }
+
+    .progress-fill.done {
+      background: var(--success);
+    }
+
+    .progress-fill.error {
+      background: var(--danger);
+    }
+
+    .progress-text {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .empty {
+      background: var(--card);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      padding: 36px 24px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .empty h2 {
+      color: var(--text);
+      font-size: 1.05rem;
+      margin-bottom: 8px;
+    }
+
+    details {
+      margin-top: 28px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    summary {
+      cursor: pointer;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    details ol {
+      margin-top: 10px;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    details code {
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: var(--text);
+      font-size: 0.85em;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1 id="siteTitle">Video Archive</h1>
+        <p class="subtitle">브라우저에서 분할 파일을 자동으로 이어 붙여 원본 그대로 저장합니다</p>
+      </div>
+      <span class="badge" id="statsBadge">로딩 중...</span>
+    </header>
+
+    <div id="browserWarn" class="notice" style="display:none;">
+      현재 브라우저는 대용량 직통 저장(<code>showSaveFilePicker</code>)을 지원하지 않습니다.
+      PC 환경의 <strong>Chrome, Edge, Whale, Brave</strong> 브라우저에서 열어주세요.
+    </div>
+
+    <div id="configWarn" class="notice" style="display:none;"></div>
+
+    <div class="toolbar">
+      <input id="searchInput" class="search" type="search" placeholder="파일명 검색..." />
+    </div>
+
+    <div id="fileList" class="file-list">
+      <div class="empty">목록을 불러오는 중입니다...</div>
+    </div>
+
+    <details id="setupGuide">
+      <summary>관리자 설정 안내 (manifest.json 업로드 방법)</summary>
+      <ol>
+        <li>Google Cloud Console에서 <strong>Google Drive API</strong>를 활성화하고 API 키를 발급합니다. (웹사이트 리퍼러를 현재 GitHub Pages 주소로 제한하세요.)</li>
+        <li>구글 드라이브 6개 계정의 영상 폴더를 <strong>링크가 있는 모든 사용자 - 뷰어</strong>로 설정합니다.</li>
+        <li>저장소에 포함된 <code>build_manifest.py</code>를 로컬에서 실행해 <code>manifest.json</code>을 생성한 뒤 이 저장소에 덮어쓰면 즉시 반영됩니다.</li>
+      </ol>
+    </details>
+  </div>
+
+  <script>
+    const supportsFS = typeof window.showSaveFilePicker === "function";
+    if (!supportsFS) {
+      document.getElementById("browserWarn").style.display = "block";
+    }
+
+    let manifest = { title: "Video Archive", apiKey: "", files: [] };
+    const activeDownloads = new Map();
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return "0 B";
+      const units = ["B", "KB", "MB", "GB", "TB"];
+      const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+      return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+    }
+
+    function renderList(filter = "") {
+      const listEl = document.getElementById("fileList");
+      const q = filter.trim().toLowerCase();
+      const files = (manifest.files || []).filter(f =>
+        (f.name || "").toLowerCase().includes(q)
+      );
+
+      if (!manifest.files || manifest.files.length === 0) {
+        listEl.innerHTML = `
+          <div class="empty">
+            <h2>등록된 영상이 아직 없습니다</h2>
+            <p>로컬에서 <code>build_manifest.py</code>로 생성한 <code>manifest.json</code>을 이 저장소에 업로드하면 목록이 표시됩니다.</p>
+          </div>`;
+        return;
+      }
+
+      if (files.length === 0) {
+        listEl.innerHTML = `<div class="empty">검색 결과가 없습니다.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = "";
+      files.forEach((file, idx) => {
+        const key = `${file.name}::${idx}`;
+        const totalSize = file.size || (file.chunks || []).reduce((acc, c) => acc + (c.size || 0), 0);
+        const chunkCount = (file.chunks || []).length;
+
+        const card = document.createElement("div");
+        card.className = "file-card";
+        card.innerHTML = `
+          <div class="file-top">
+            <div class="file-info">
+              <div class="file-name">${escapeHtml(file.name)}</div>
+              <div class="file-meta">${formatBytes(totalSize)} · 분할 조각 ${chunkCount}개</div>
+            </div>
+            <div class="actions">
+              <button class="btn-primary" data-action="download" ${(!supportsFS || !manifest.apiKey) ? "disabled" : ""}>다운로드</button>
+              <button class="btn-cancel" data-action="cancel" style="display:none;">취소</button>
+            </div>
+          </div>
+          <div class="progress-wrap">
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+            <div class="progress-text">
+              <span class="status">대기 중</span>
+              <span class="speed"></span>
+            </div>
+          </div>
+        `;
+
+        const dlBtn = card.querySelector('[data-action="download"]');
+        const cancelBtn = card.querySelector('[data-action="cancel"]');
+        const wrap = card.querySelector(".progress-wrap");
+        const fill = card.querySelector(".progress-fill");
+        const statusEl = card.querySelector(".status");
+        const speedEl = card.querySelector(".speed");
+
+        dlBtn.addEventListener("click", () =>
+          downloadChunkedFile(key, file, totalSize, { dlBtn, cancelBtn, wrap, fill, statusEl, speedEl })
+        );
+
+        cancelBtn.addEventListener("click", () => {
+          const controller = activeDownloads.get(key);
+          if (controller) controller.abort();
+        });
+
+        listEl.appendChild(card);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    async function downloadChunkedFile(key, file, totalSize, ui) {
+      const apiKey = (manifest.apiKey || "").trim();
+      if (!apiKey) {
+        alert("manifest.json에 Google Drive API 키(apiKey)가 설정되어 있지 않습니다.");
+        return;
+      }
+
+      let fileHandle;
+      try {
+        fileHandle = await window.showSaveFilePicker({
+          suggestedName: file.name
+        });
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        alert(`저장 파일을 열지 못했습니다: ${err.message}`);
+        return;
+      }
+
+      const controller = new AbortController();
+      activeDownloads.set(key, controller);
+
+      ui.dlBtn.disabled = true;
+      ui.cancelBtn.style.display = "inline-block";
+      ui.wrap.classList.add("active");
+      ui.fill.className = "progress-fill";
+      ui.fill.style.width = "0%";
+      ui.statusEl.textContent = "다운로드 준비 중...";
+      ui.speedEl.textContent = "";
+
+      let writable;
+      let writtenBytes = 0;
+      const startTime = performance.now();
+
+      try {
+        writable = await fileHandle.createWritable();
+        const chunks = file.chunks || [];
+
+        for (let i = 0; i < chunks.length; i++) {
+          const chunk = chunks[i];
+          const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(chunk.id)}?alt=media&key=${encodeURIComponent(apiKey)}`;
+
+          ui.statusEl.textContent = `조각 ${i + 1}/${chunks.length} 받는 중...`;
+
+          const res = await fetch(url, { signal: controller.signal });
+          if (!res.ok) {
+            throw new Error(`조각 ${i + 1} 요청 실패 (HTTP ${res.status})`);
+          }
+
+          const reader = res.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            await writable.write(value);
+            writtenBytes += value.byteLength;
+
+            const elapsedSec = Math.max((performance.now() - startTime) / 1000, 0.001);
+            const speedMBs = writtenBytes / 1024 / 1024 / elapsedSec;
+            const pct = totalSize > 0 ? Math.min((writtenBytes / totalSize) * 100, 100) : 0;
+
+            ui.fill.style.width = `${pct.toFixed(1)}%`;
+            ui.statusEl.textContent = `조각 ${i + 1}/${chunks.length} · ${formatBytes(writtenBytes)} / ${formatBytes(totalSize)} (${pct.toFixed(1)}%)`;
+            ui.speedEl.textContent = `${speedMBs.toFixed(1)} MB/s`;
+          }
+        }
+
+        await writable.close();
+        ui.fill.style.width = "100%";
+        ui.fill.classList.add("done");
+        ui.statusEl.textContent = `완료됨 (${formatBytes(writtenBytes)})`;
+      } catch (err) {
+        if (writable) {
+          try { await writable.abort(); } catch (_) {}
+        }
+        ui.fill.classList.add("error");
+        if (err && err.name === "AbortError") {
+          ui.statusEl.textContent = "다운로드가 취소되었습니다.";
+        } else {
+          ui.statusEl.textContent = `오류: ${err.message}`;
+        }
+      } finally {
+        activeDownloads.delete(key);
+        ui.dlBtn.disabled = false;
+        ui.cancelBtn.style.display = "none";
+      }
+    }
+
+    async function init() {
+      try {
+        const res = await fetch("./manifest.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`manifest.json 로드 실패 (HTTP ${res.status})`);
+        manifest = await res.json();
+      } catch (err) {
+        document.getElementById("configWarn").style.display = "block";
+        document.getElementById("configWarn").textContent = `설정 파일을 읽지 못했습니다: ${err.message}`;
+      }
+
+      document.getElementById("siteTitle").textContent = manifest.title || "Video Archive";
+      document.title = manifest.title || "Video Archive";
+
+      const fileCount = (manifest.files || []).length;
+      const totalBytes = (manifest.files || []).reduce(
+        (sum, f) => sum + (f.size || (f.chunks || []).reduce((a, c) => a + (c.size || 0), 0)),
+        0
+      );
+      document.getElementById("statsBadge").textContent = `${fileCount}개 파일 · ${formatBytes(totalBytes)}`;
+
+      if (!manifest.apiKey && fileCount > 0) {
+        const warn = document.getElementById("configWarn");
+        warn.style.display = "block";
+        warn.innerHTML = `<code>manifest.json</code>에 <code>apiKey</code>가 비어 있어 다운로드 버튼이 비활성화되었습니다.`;
+      }
+
+      renderList();
+    }
+
+    document.getElementById("searchInput").addEventListener("input", e => {
+      renderList(e.target.value);
+    });
+
+    init();
+  </script>
+</body>
+</html>
