@@ -647,8 +647,8 @@
         card.innerHTML = `
           <div class="file-top">
             <div class="file-info">
-              <div class="file-name">${escapeHtml(file.name)}</div>
-              <div class="file-meta">${formatBytes(totalSize)} · 분할 조각 ${chunkCount}개</div>
+              <div class="file-name">${escapeHtml((file.name || "").split(/[\/]/).pop() || file.name)}</div>
+              <div class="file-meta">${(file.name || "").includes("/") ? `📁 ${escapeHtml(file.name.slice(0, file.name.lastIndexOf("/")))} · ` : ""}${formatBytes(totalSize)} · 분할 조각 ${chunkCount}개</div>
             </div>
             <div class="actions">
               <button class="btn-primary" data-action="download" ${(downloadMode === "none" || !manifest.apiKey) ? "disabled" : ""}>다운로드</button>
@@ -693,9 +693,10 @@
 
       const controller = new AbortController();
       let writer = null;
-
+      const saveName = (file.name || "download.bin").split(/[\\/]/).pop() || "download.bin";
+      
       try {
-        writer = await createDiskWriter(file.name, totalSize, controller);
+        writer = await createDiskWriter(saveName, totalSize, controller);
       } catch (err) {
         if (err && err.name === "AbortError") return;
         alert(`다운로드 준비 실패: ${err.message}`);
