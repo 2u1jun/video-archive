@@ -293,6 +293,78 @@
       color: var(--text);
       font-size: 0.85em;
     }
+
+    .folder-group {
+      background: #13161c;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .folder-header {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px;
+      background: var(--card);
+      color: var(--text);
+      text-align: left;
+      border-radius: 0;
+      cursor: pointer;
+    }
+
+    .folder-header:hover {
+      background: var(--card-hover);
+    }
+
+    .folder-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .folder-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      word-break: keep-all;
+    }
+
+    .folder-meta {
+      font-size: 0.84rem;
+      color: var(--muted);
+      white-space: nowrap;
+      margin-left: auto;
+    }
+
+    .folder-chevron {
+      color: var(--muted);
+      font-size: 0.9rem;
+      transition: transform 0.2s ease;
+    }
+
+    .folder-group.open .folder-chevron {
+      transform: rotate(90deg);
+    }
+
+    .folder-body {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .folder-group.open .folder-body {
+      display: flex;
+    }
+
+    .folder-body .file-card {
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
   </style>
 </head>
 <body>
@@ -619,6 +691,8 @@
       }
     }
 
+    const openFolders = new Set();
+
     function renderList(filter = "") {
       const listEl = document.getElementById("fileList");
       const q = filter.trim().toLowerCase();
@@ -640,51 +714,99 @@
         return;
       }
 
-      listEl.innerHTML = "";
+      // 폴더명 기준 그룹화
+      const groups = new Map();
       files.forEach((file, idx) => {
-        const key = `${file.name}::${idx}`;
-        const totalSize = file.size || (file.chunks || []).reduce((acc, c) => acc + (c.size || 0), 0);
-        const chunkCount = (file.chunks || []).length;
+        const raw = file.name || "";
+        const slash = raw.lastIndexOf("/");
+        const folder = slash >= 0 ? raw.slice(0, slash) : "기타";
+        if (!groups.has(folder)) groups.set(folder, []);
+        groups.get(folder).push({ file, idx });
+      });
 
-        const card = document.createElement("div");
-        card.className = "file-card";
-        card.innerHTML = `
-          <div class="file-top">
-            <div class="file-info">
-              <div class="file-name">${escapeHtml((file.name || "").split(/[\/]/).pop() || file.name)}</div>
-              <div class="file-meta">${(file.name || "").includes("/") ? `📁 ${escapeHtml(file.name.slice(0, file.name.lastIndexOf("/")))} · ` : ""}${formatBytes(totalSize)} · 분할 조각 ${chunkCount}개</div>
-            </div>
-            <div class="actions">
-              <button class="btn-primary" data-action="download" ${(downloadMode === "none" || !manifest.apiKey) ? "disabled" : ""}>다운로드</button>
-              <button class="btn-cancel" data-action="cancel" style="display:none;">취소</button>
-            </div>
-          </div>
-          <div class="progress-wrap">
-            <div class="progress-bar"><div class="progress-fill"></div></div>
-            <div class="progress-text">
-              <span class="status">대기 중</span>
-              <span class="speed"></span>
-            </div>
-          </div>
-        `;
-
-        const dlBtn = card.querySelector('[data-action="download"]');
-        const cancelBtn = card.querySelector('[data-action="cancel"]');
-        const wrap = card.querySelector(".progress-wrap");
-        const fill = card.querySelector(".progress-fill");
-        const statusEl = card.querySelector(".status");
-        const speedEl = card.querySelector(".speed");
-
-        dlBtn.addEventListener("click", () =>
-          downloadChunkedFile(key, file, totalSize, { dlBtn, cancelBtn, wrap, fill, statusEl, speedEl })
+      listEl.innerHTML = "";
+      Array.from(groups.keys()).sort().forEach(folderName => {
+        const items = groups.get(folderName);
+        const folderBytes = items.reduce(
+          (sum, it) => sum + (it.file.size || (it.file.chunks || []).reduce((a, c) => a + (c.size || 0), 0)),
+          0
         );
 
-        cancelBtn.addEventListener("click", () => {
-          const controller = activeDownloads.get(key);
-          if (controller) controller.abort();
+        const groupEl = document.createElement("div");
+        const isOpen = q.length > 0 || openFolders.has(folderName);
+        groupEl.className = `folder-group${isOpen ? " open" : ""}`;
+
+        const header = document.createElement("button");
+        header.type = "button";
+        header.className = "folder-header";
+        header.innerHTML = `
+          <div class="folder-title-wrap">
+            <span>📁</span>
+            <span class="folder-title">${escapeHtml(folderName)}</span>
+          </div>
+          <span class="folder-meta">${items.length}개 · ${formatBytes(folderBytes)}</span>
+          <span class="folder-chevron">▸</span>
+        `;
+
+        header.addEventListener("click", () => {
+          const nowOpen = groupEl.classList.toggle("open");
+          if (nowOpen) openFolders.add(folderName);
+          else openFolders.delete(folderName);
         });
 
-        listEl.appendChild(card);
+        const body = document.createElement("div");
+        body.className = "folder-body";
+
+        items.forEach(({ file, idx }) => {
+          const key = `${file.name}::${idx}`;
+          const totalSize = file.size || (file.chunks || []).reduce((acc, c) => acc + (c.size || 0), 0);
+          const chunkCount = (file.chunks || []).length;
+          const shortName = (file.name || "").split(/[\\/]/).pop() || file.name;
+
+          const card = document.createElement("div");
+          card.className = "file-card";
+          card.innerHTML = `
+            <div class="file-top">
+              <div class="file-info">
+                <div class="file-name">${escapeHtml(shortName)}</div>
+                <div class="file-meta">${formatBytes(totalSize)} · 조각 ${chunkCount}개</div>
+              </div>
+              <div class="actions">
+                <button class="btn-primary" data-action="download" ${(downloadMode === "none" || !manifest.apiKey) ? "disabled" : ""}>다운로드</button>
+                <button class="btn-cancel" data-action="cancel" style="display:none;">취소</button>
+              </div>
+            </div>
+            <div class="progress-wrap">
+              <div class="progress-bar"><div class="progress-fill"></div></div>
+              <div class="progress-text">
+                <span class="status">대기 중</span>
+                <span class="speed"></span>
+              </div>
+            </div>
+          `;
+
+          const dlBtn = card.querySelector('[data-action="download"]');
+          const cancelBtn = card.querySelector('[data-action="cancel"]');
+          const wrap = card.querySelector(".progress-wrap");
+          const fill = card.querySelector(".progress-fill");
+          const statusEl = card.querySelector(".status");
+          const speedEl = card.querySelector(".speed");
+
+          dlBtn.addEventListener("click", () =>
+            downloadChunkedFile(key, file, totalSize, { dlBtn, cancelBtn, wrap, fill, statusEl, speedEl })
+          );
+
+          cancelBtn.addEventListener("click", () => {
+            const controller = activeDownloads.get(key);
+            if (controller) controller.abort();
+          });
+
+          body.appendChild(card);
+        });
+
+        groupEl.appendChild(header);
+        groupEl.appendChild(body);
+        listEl.appendChild(groupEl);
       });
     }
 
