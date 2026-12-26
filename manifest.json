@@ -14,15 +14,11 @@
     },
     {
       "name": "2025 송도제/20251224_160427.mp4",
-      "size": 2593366186,
+      "size": 2593366106,
       "chunks": [
         {
           "id": "1bDyEG_d5BFTIrYpF5IpF74K_CdqxC0-k",
           "size": 2147483648
-        },
-        {
-          "id": "1wlkFCwf3da3z7aNOCc6qL6O2TlMtwi98",
-          "size": 80
         },
         {
           "id": "1R2bxblb51uvjoP3EOrU41yBLUJB2LHH3",
@@ -32,15 +28,11 @@
     },
     {
       "name": "2025 송도제/20251224_161748.mp4",
-      "size": 5027244486,
+      "size": 5027244406,
       "chunks": [
         {
           "id": "1VPRQeFz7yZrJ-j-rfWvu3cQ0kS7Ef9sg",
           "size": 2147483648
-        },
-        {
-          "id": "1xXdURDmY6sBqxxTt4wVyO6LEOFkhcpx6",
-          "size": 80
         },
         {
           "id": "1n8sTYNld5Qm4Y8YxxFs6Zq6b6OM3dLY-",
@@ -64,12 +56,8 @@
     },
     {
       "name": "2025 송도제/20251224_163814.mp4",
-      "size": 3889200856,
+      "size": 3889200776,
       "chunks": [
-        {
-          "id": "1qz_VUbVwra7EZJGe_KKqJTsDl8351VrP",
-          "size": 80
-        },
         {
           "id": "1zQ9CN9GmN9_QyM8ImRjK3f60xlGhGEBM",
           "size": 2147483648
@@ -82,12 +70,8 @@
     },
     {
       "name": "2026 청솔제/20261223_160019.mp4",
-      "size": 7201209839,
+      "size": 7201209759,
       "chunks": [
-        {
-          "id": "1tZ0ZRvo5-GjBSp02c---hP4A4IobVnrJ",
-          "size": 80
-        },
         {
           "id": "14N-uKRTZ8tRtvDwXG6YkpoSeVFmtGI9-",
           "size": 2147483648
@@ -278,15 +262,11 @@
     },
     {
       "name": "2026 키오프/20260709_150659.mp4",
-      "size": 2505548026,
+      "size": 2505547946,
       "chunks": [
         {
           "id": "1qK1q6Jx0VcX4RgEbB9qIDhKVouV99NeK",
           "size": 2147483648
-        },
-        {
-          "id": "1OEIcl5xVQVcctErVE08u2OR8QKrHuzqR",
-          "size": 80
         },
         {
           "id": "1NaXwut_cBZt49VL_CHlAlLXZG75gqzWa",
